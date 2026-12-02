@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  # The drill itself needs a cluster and twelve minutes, which is more than a
+  # push should cost. CI checks the things that break silently: that the Go
+  # services still build, the chart still renders, the playbook still parses,
+  # and the measurement code still agrees with its own fixtures.
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Vet and build the services
+        run: |
+          for dir in app inventory; do
+            (cd "$dir" && go vet ./... && go build ./...)
+          done
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      - name: Lint and render the chart
+        run: |
+          helm lint charts/checkout-api
+          helm template checkout charts/checkout-api > /dev/null
+
+      - name: Render the chart with the drill's fault values
+        run: |
+          helm template checkout charts/checkout-api \
+            --set faults.errorRate=0.8 \
+            --set inventoryHost=checkout-inventory.wrong-namespace.svc.cluster.local \
+            | grep -q 'wrong-namespace'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check the playbook parses
+        run: |
+          python -m pip install --quiet ansible-core
+          ansible-playbook --syntax-check -i ansible/inventory.ini ansible/bootstrap.yml
+
+      - name: Test the drill's measurement code
+        run: python -m unittest discover -s tests -v
