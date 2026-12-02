@@ -113,13 +113,17 @@ def run_imperative_arm(probe: Probe, repo: gitops.DesiredState, incident: str) -
     if incident == "config-error-rate":
         repo.set_value("faults.errorRate", "0.8")
         bad_sha = repo.commit_push("Raise checkout error budget burn (bad config)")
-        hotfix = lambda: cluster.set_env(DEPLOY, "FAULT_ERROR_RATE", "0")
+        fix_var, fix_value = "FAULT_ERROR_RATE", "0"
     elif incident == "dns-misroute":
         repo.set_value("inventoryHost", BAD_HOST)
         bad_sha = repo.commit_push("Point checkout at inventory in the wrong namespace")
-        hotfix = lambda: cluster.set_env(DEPLOY, "INVENTORY_HOST", GOOD_HOST)
+        fix_var, fix_value = "INVENTORY_HOST", GOOD_HOST
     else:
         raise ValueError(f"{incident} has no meaningful hand fix")
+
+    def hotfix() -> None:
+        """The change an engineer makes at 3am: edit the live object."""
+        cluster.set_env(DEPLOY, fix_var, fix_value)
 
     cluster.refresh_app()
     detected = probe.wait_for(probe.is_breaching, timeout=150)

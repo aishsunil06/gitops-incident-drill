@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 
@@ -59,7 +58,7 @@ class DesiredState:
             parent, want = key.split(".", 1)
             indent = "  "
             # find the parent block first
-            start = next(i for i, l in enumerate(lines) if l.startswith(f"{parent}:"))
+            start = next(i for i, text in enumerate(lines) if text.startswith(f"{parent}:"))
         else:
             start = 0
         for i in range(start, len(lines)):

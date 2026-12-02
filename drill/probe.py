@@ -76,7 +76,7 @@ class Probe:
         req = urllib.request.Request(self.url, method="POST", data=b"{}")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as res:
-                body = res.read(512)
+                res.read(512)  # drain, so the connection can be reused
                 return Sample(t, 200 <= res.status < 300, res.status, None)
         except urllib.error.HTTPError as e:
             reason = None
