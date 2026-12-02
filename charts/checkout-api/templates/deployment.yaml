@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: {{ .Values.rollout.maxSurge }}
+      maxUnavailable: {{ .Values.rollout.maxUnavailable }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+        # Roll the pods whenever the fault config changes, so a values-only
+        # commit still produces a new ReplicaSet the drill can time.
+        checksum/faults: {{ .Values.faults | toYaml | sha256sum }}
+        checksum/dependency: {{ .Values.inventoryHost | sha256sum }}
+    spec:
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.service.targetPort }}
+          env:
+            - name: APP_VERSION
+              value: "{{ .Values.image.tag }}"
+            - name: FAULT_ERROR_RATE
+              value: "{{ .Values.faults.errorRate }}"
+            - name: FAULT_LATENCY_MS
+              value: "{{ .Values.faults.latencyMs }}"
+            - name: FAULT_UNREADY
+              value: "{{ .Values.faults.unready }}"
+            - name: INVENTORY_HOST
+              value: "{{ .Values.inventoryHost }}"
+          readinessProbe:
+            httpGet: { path: /readyz, port: {{ .Values.service.targetPort }} }
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet: { path: /healthz, port: {{ .Values.service.targetPort }} }
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          resources:
+{{ toYaml .Values.resources | indent 12 }}

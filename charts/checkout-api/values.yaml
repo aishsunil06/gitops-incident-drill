@@ -1,0 +1,60 @@
+# Desired state. Argo CD reconciles the cluster to whatever this file says at
+# the tracked git revision, so editing it and committing IS the deploy.
+replicaCount: 2
+
+image:
+  repository: checkout-api
+  tag: "v1"
+  pullPolicy: IfNotPresent
+
+service:
+  # NodePort so the drill's load generator reaches the Service the way a client
+  # would -- through endpoint selection -- rather than a pod IP. Readiness
+  # pulling a pod out of the endpoint list is a recovery mechanism under test,
+  # and a direct pod call would hide it.
+  type: NodePort
+  port: 80
+  targetPort: 8080
+  nodePort: 30080
+
+# The downstream checkout calls. inventoryHost is a DNS name, and the drill's
+# DNS incident works by committing a name that does not resolve -- the same
+# shape as a typo in a service name or a namespace moved out from under a
+# hard-coded FQDN.
+inventory:
+  image:
+    repository: inventory
+    tag: "v1"
+
+# Resolved through CoreDNS on every checkout. Change this and the cluster's
+# resolver, not a mock, decides what happens.
+inventoryHost: "checkout-inventory.default.svc.cluster.local"
+
+# The fault switches. Setting one here and committing is how the GitOps arm of
+# the drill causes an incident: a bad config lands the same way a good one does.
+faults:
+  errorRate: "0"
+  latencyMs: "0"
+  unready: "false"
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# Readiness gates traffic; liveness only restarts a wedged process. Keeping the
+# two distinct is what lets an unready fault take the service out of the load
+# balancer without the kubelet masking it with a restart.
+probes:
+  readiness:
+    periodSeconds: 2
+    failureThreshold: 2
+  liveness:
+    periodSeconds: 10
+    failureThreshold: 3
+
+rollout:
+  maxSurge: 1
+  maxUnavailable: 0

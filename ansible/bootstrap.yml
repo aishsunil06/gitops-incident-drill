@@ -1,0 +1,150 @@
+# Build the drill environment from nothing.
+#
+# Written so the measurements can be reproduced rather than taken on trust:
+# every version is pinned, and the playbook is idempotent, so a second run
+# changes nothing and proves the first run described the end state correctly.
+---
+- name: Bootstrap the incident drill environment
+  hosts: drill
+  gather_facts: true
+
+  vars:
+    bin_dir: "{{ ansible_env.HOME }}/.local/bin"
+    repo_dir: "{{ playbook_dir }}/.."
+    cluster_name: drill
+    kind_version: v0.30.0
+    helm_version: v3.16.3
+    argocd_version: v2.13.2
+    arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
+    images:
+      - { name: "checkout-api:v1", context: app, build_arg: "APP_VERSION=v1" }
+      - { name: "checkout-api:v2", context: app, build_arg: "APP_VERSION=v2" }
+      - { name: "inventory:v1", context: inventory, build_arg: "" }
+      - { name: "drill-gitserver:v1", context: gitserver, build_arg: "" }
+
+  tasks:
+    - name: Ensure the local bin directory exists
+      ansible.builtin.file:
+        path: "{{ bin_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Install kind
+      ansible.builtin.get_url:
+        url: "https://kind.sigs.k8s.io/dl/{{ kind_version }}/kind-linux-{{ arch }}"
+        dest: "{{ bin_dir }}/kind"
+        mode: "0755"
+
+    - name: Install helm
+      block:
+        - name: Download the helm archive
+          ansible.builtin.get_url:
+            url: "https://get.helm.sh/helm-{{ helm_version }}-linux-{{ arch }}.tar.gz"
+            dest: /tmp/helm.tar.gz
+            mode: "0644"
+          register: helm_dl
+
+        - name: Unpack helm
+          ansible.builtin.unarchive:
+            src: /tmp/helm.tar.gz
+            dest: /tmp
+            remote_src: true
+          when: helm_dl.changed
+
+        - name: Place the helm binary
+          ansible.builtin.copy:
+            src: "/tmp/linux-{{ arch }}/helm"
+            dest: "{{ bin_dir }}/helm"
+            mode: "0755"
+            remote_src: true
+          when: helm_dl.changed
+
+    - name: Check whether the cluster already exists
+      ansible.builtin.command: "{{ bin_dir }}/kind get clusters"
+      register: kind_clusters
+      changed_when: false
+
+    - name: Create the kind cluster
+      ansible.builtin.command: "{{ bin_dir }}/kind create cluster --name {{ cluster_name }} --wait 180s"
+      when: cluster_name not in kind_clusters.stdout_lines
+      changed_when: true
+
+    # The builder does not report whether it used the cache in a way Ansible
+    # can read, so the image ID before and after is the change signal. Without
+    # this the playbook reports "changed" on every run and the idempotency
+    # claim below means nothing.
+    - name: Build the drill images
+      ansible.builtin.shell:
+        cmd: >-
+          before=$(docker image inspect -f '{{ "{{.Id}}" }}' {{ item.name }} 2>/dev/null || echo none);
+          docker build -q -t {{ item.name }}
+          {% if item.build_arg %}--build-arg {{ item.build_arg }}{% endif %}
+          {{ repo_dir }}/{{ item.context }} >/dev/null;
+          after=$(docker image inspect -f '{{ "{{.Id}}" }}' {{ item.name }});
+          test "$before" = "$after" && echo unchanged || echo rebuilt
+      loop: "{{ images }}"
+      register: builds
+      changed_when: "'rebuilt' in builds.stdout"
+
+    - name: Load the images into the cluster
+      ansible.builtin.command:
+        cmd: "{{ bin_dir }}/kind load docker-image {{ item.name }} --name {{ cluster_name }}"
+      loop: "{{ images }}"
+      register: loads
+      changed_when: "'not yet present' in loads.stdout"
+
+    # kubectl rather than the kubernetes.core collection: a reviewer cloning
+    # this repository has ansible-core, and a playbook that needs a galaxy
+    # install before it will even parse is a playbook that does not get run.
+    - name: Create the argocd namespace
+      ansible.builtin.shell:
+        cmd: "kubectl get namespace argocd >/dev/null 2>&1 || kubectl create namespace argocd"
+      register: ns
+      changed_when: "'created' in ns.stdout"
+
+    - name: Install Argo CD (core)
+      ansible.builtin.command:
+        cmd: >-
+          kubectl apply -n argocd -f
+          https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/core-install.yaml
+      register: argocd_apply
+      changed_when: "'created' in argocd_apply.stdout"
+
+    - name: Wait for the Argo CD application controller
+      ansible.builtin.command:
+        cmd: >-
+          kubectl -n argocd rollout status statefulset/argocd-application-controller
+          --timeout=300s
+      changed_when: false
+
+    - name: Apply the cluster manifests
+      ansible.builtin.command:
+        cmd: "kubectl apply -f {{ repo_dir }}/clusters/drill/{{ item }}"
+      loop:
+        - gitserver.yaml
+        - project.yaml
+        - application.yaml
+      register: manifests
+      changed_when: "'created' in manifests.stdout or 'configured' in manifests.stdout"
+
+    - name: Wait for the git server
+      ansible.builtin.command:
+        cmd: "kubectl rollout status deploy/gitserver --timeout=180s"
+      changed_when: false
+
+    # Through shell, because the jsonpath filter contains quotes that the
+    # command module strips while splitting the argument list.
+    - name: Read the node address the drill connects through
+      ansible.builtin.shell:
+        cmd: >-
+          kubectl get node {{ cluster_name }}-control-plane
+          -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}'
+      register: node_ip
+      changed_when: false
+
+    - name: Report how to seed the desired state and run the drill
+      ansible.builtin.debug:
+        msg:
+          - "cluster node: {{ node_ip.stdout }}"
+          - "seed desired state: ./scripts/seed-desired-state.sh {{ node_ip.stdout }}"
+          - "run the drill:     python3 drill/run.py --node-ip {{ node_ip.stdout }}"

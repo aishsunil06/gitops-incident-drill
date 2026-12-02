@@ -1,0 +1,107 @@
+{
+  "generated": "2026-12-02T16:56:49Z",
+  "probe_rate_per_second": 10.0,
+  "detector": {
+    "window_seconds": 10.0,
+    "error_rate_threshold": 0.1
+  },
+  "results": [
+    {
+      "incident": "config-error-rate",
+      "arm": "gitops",
+      "detected_s": 5.24,
+      "action_issued_s": 5.24,
+      "recovered_s": 21.46,
+      "durable_s": 30.0,
+      "spec_reverted_s": null,
+      "ever_healthy": true,
+      "impact": {
+        "requests": 153,
+        "errors": 37,
+        "error_rate": 0.2418,
+        "failure_reasons": {
+          "URLError": 7,
+          "injected": 30
+        }
+      },
+      "notes": ""
+    },
+    {
+      "incident": "config-error-rate",
+      "arm": "imperative",
+      "detected_s": 9.76,
+      "action_issued_s": 11.25,
+      "recovered_s": null,
+      "durable_s": null,
+      "spec_reverted_s": 1.11,
+      "ever_healthy": false,
+      "impact": {
+        "requests": 221,
+        "errors": 62,
+        "error_rate": 0.2805,
+        "failure_reasons": {
+          "URLError": 5,
+          "injected": 57
+        }
+      },
+      "notes": "the hand fix was undone by the controller: git still described the broken state, so reconciling to git meant reinstating the incident"
+    },
+    {
+      "incident": "dns-misroute",
+      "arm": "gitops",
+      "detected_s": 7.12,
+      "action_issued_s": 7.12,
+      "recovered_s": 23.08,
+      "durable_s": 30.0,
+      "spec_reverted_s": null,
+      "ever_healthy": true,
+      "impact": {
+        "requests": 175,
+        "errors": 55,
+        "error_rate": 0.3143,
+        "failure_reasons": {
+          "URLError": 12,
+          "dns": 43
+        }
+      },
+      "notes": ""
+    },
+    {
+      "incident": "dns-misroute",
+      "arm": "imperative",
+      "detected_s": 6.94,
+      "action_issued_s": 8.37,
+      "recovered_s": null,
+      "durable_s": null,
+      "spec_reverted_s": 1.44,
+      "ever_healthy": false,
+      "impact": {
+        "requests": 202,
+        "errors": 48,
+        "error_rate": 0.2376,
+        "failure_reasons": {
+          "URLError": 8,
+          "dns": 40
+        }
+      },
+      "notes": "the hand fix was undone by the controller: git still described the broken state, so reconciling to git meant reinstating the incident"
+    },
+    {
+      "incident": "bad-image",
+      "arm": "gitops",
+      "detected_s": null,
+      "action_issued_s": null,
+      "recovered_s": null,
+      "durable_s": null,
+      "spec_reverted_s": null,
+      "ever_healthy": true,
+      "impact": {
+        "requests": 1487,
+        "errors": 0,
+        "error_rate": 0.0,
+        "failure_reasons": {}
+      },
+      "notes": "no user-visible failure; the bad revision never took traffic"
+    }
+  ]
+}

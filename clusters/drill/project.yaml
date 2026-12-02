@@ -1,0 +1,15 @@
+# core-install.yaml ships no AppProject, so the default one is declared here.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: argocd
+spec:
+  description: Drill applications
+  sourceRepos: ["*"]
+  destinations:
+    - namespace: "*"
+      server: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

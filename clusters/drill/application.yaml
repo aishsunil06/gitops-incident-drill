@@ -1,0 +1,31 @@
+# The GitOps contract for this drill.
+#
+# selfHeal is the setting the experiment is really about: with it on, the
+# controller reverts any change to the cluster that git did not ask for. That
+# is the stated benefit -- no drift -- and it is also, during an incident, a
+# controller that undoes the hotfix an engineer just applied. The drill times
+# both readings of it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: checkout
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git://gitserver.default.svc.cluster.local:9418/drill.git
+    targetRevision: main
+    path: charts/checkout-api
+    helm:
+      releaseName: checkout
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false

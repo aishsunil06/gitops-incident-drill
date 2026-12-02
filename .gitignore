@@ -1,0 +1,4 @@
+out/*.log
+out/drill-smoke.json
+__pycache__/
+*.pyc
